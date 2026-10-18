@@ -32,7 +32,7 @@ $signed = function (int $paise): string {
     .stmt .note { margin-top: 10px; font-size: <?= $for_pdf ? 8 : 11 ?>px; color: #6b7280; }
 </style>
 <div class="stmt" id="statementDocument" data-opening="<?= e($s['opening']) ?>" data-closing="<?= e($s['closing']) ?>">
-    <?php $this->load->view('documents/_letterhead', array('logo' => $logo, 'small' => FALSE)); ?>
+    <?php $this->load->view('documents/_letterhead', array('logo' => $logo, 'small' => FALSE, 'for_pdf' => $for_pdf)); ?>
     <div class="title">OWNER STATEMENT OF ACCOUNT</div>
     <table class="info">
         <tr><td class="k">Owner</td><td class="v"><?= e($owner['owner_name']) ?></td><td class="k">Owner ID</td><td class="v"><?= e($owner['owner_code']) ?></td></tr>

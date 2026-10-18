@@ -102,7 +102,7 @@ if ( ! $cancelled)
     <?php if ($cancelled): ?><div class="watermark">CANCELLED</div><?php endif; ?>
     <?php if ($status_mark !== NULL): ?><div class="status-mark <?= $status_mark['class'] ?>"><?= e($status_mark['label']) ?></div><?php endif; ?>
 
-    <?php $this->load->view('documents/_letterhead', array('logo' => $logo, 'small' => $small)); ?>
+    <?php $this->load->view('documents/_letterhead', array('logo' => $logo, 'small' => $small, 'for_pdf' => $for_pdf)); ?>
 
     <div class="title"><span>MAINTENANCE PAYMENT RECEIPT</span></div>
 

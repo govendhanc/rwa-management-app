@@ -167,3 +167,35 @@ if ( ! function_exists('select_options'))
         return $html;
     }
 }
+
+if ( ! function_exists('pdf_text_units'))
+{
+    /**
+     * Width of $text in the PDF heading font (DejaVu Sans Bold, as rendered by Dompdf), in
+     * 1/1000 of the font size. Multiply by the font size in px to get the width in px.
+     * Browser fonts for the same text are narrower, so a size that fits the PDF fits on screen.
+     */
+    function pdf_text_units(string $text): int
+    {
+        static $widths = NULL;
+        if ($widths === NULL)
+        {
+            $widths = array();
+            $file = APPPATH.'third_party/dompdf/vendor/dompdf/dompdf/lib/fonts/DejaVuSans-Bold.ufm';
+            foreach (is_file($file) ? (array) file($file) : array() as $line)
+            {
+                if (preg_match('/^U (\d+) ; WX (\d+)/', (string) $line, $m))
+                {
+                    $widths[(int) $m[1]] = (int) $m[2];
+                }
+            }
+        }
+        $units = 0;
+        foreach (preg_split('//u', $text, -1, PREG_SPLIT_NO_EMPTY) as $char)
+        {
+            // Unknown glyphs (or no metrics file) count as wide characters - errs on the safe side
+            $units += $widths[mb_ord($char)] ?? 780;
+        }
+        return $units;
+    }
+}
