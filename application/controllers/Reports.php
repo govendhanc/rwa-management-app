@@ -135,7 +135,7 @@ class Reports extends Auth_Controller
             'statement' => $this->report_model->statement((int) $owner['id'], $from, $to),
             'for_pdf' => TRUE, 'logo' => $this->pdf_renderer->logo_data_uri(),
         ), TRUE);
-        $bytes = $this->pdf_renderer->render($html, 'A4', 'portrait', 'Statement '.$owner['owner_code']);
+        $bytes = $this->pdf_renderer->render($html, 'A4', 'portrait', 'Statement '.$owner['owner_code'], TRUE);
         $this->audit->log('Owner Statement Downloaded', 'reports', $owner['id'], NULL, array('from' => $from, 'to' => $to));
         $this->pdf_renderer->send($bytes, 'Statement-'.$owner['owner_code'].'-'.$from.'-to-'.$to.'.pdf', $this->input->get('inline') === '1');
     }

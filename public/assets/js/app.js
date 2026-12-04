@@ -254,13 +254,395 @@
     /* ---------------------------------------------------------------
        DataTables defaults
        ------------------------------------------------------------ */
+    /* ---------------------------------------------------------------
+       Association branding for exported reports (letterhead + centre logo watermark).
+       Data comes from #reportBranding (Settings -> Association, see report_branding()).
+       Presentation only: the exported rows, columns and values are never changed.
+       ------------------------------------------------------------ */
+    App.branding = (function () {
+        var BRAND = '#163d70';
+        var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+        var data;
+        var logo = null;          // { uri: data URI, w: natural width, h: natural height }
+        var state = 'idle';       // idle | loading | done
+        var waiting = [];
+
+        function info() {
+            if (data === undefined) {
+                data = null;
+                try {
+                    data = JSON.parse($('#reportBranding').text() || 'null');
+                } catch (e) { /* no branding block on this page */ }
+            }
+            return data;
+        }
+
+        function pad(n) {
+            return (n < 10 ? '0' : '') + n;
+        }
+
+        // Same style as fmt_datetime(): 04-Dec-2026 03:30 PM
+        function stamp() {
+            var d = new Date();
+            var h = d.getHours() % 12 || 12;
+            return pad(d.getDate()) + '-' + MONTHS[d.getMonth()] + '-' + d.getFullYear() + ' ' +
+                pad(h) + ':' + pad(d.getMinutes()) + ' ' + (d.getHours() < 12 ? 'AM' : 'PM');
+        }
+
+        function finish() {
+            state = 'done';
+            var queue = waiting;
+            waiting = [];
+            queue.forEach(function (cb) { cb(); });
+        }
+
+        /* Load the logo once as a data URI (pdfmake and the print window need an embedded image). */
+        function load(cb) {
+            if (cb) {
+                waiting.push(cb);
+            }
+            if (state === 'done') {
+                finish();
+                return;
+            }
+            if (state === 'loading') {
+                return;
+            }
+            var d = info();
+            if (!d || !d.logo || !window.fetch || !window.FileReader) {
+                finish();
+                return;
+            }
+            state = 'loading';
+            window.fetch(d.logo, { credentials: 'same-origin' })
+                .then(function (res) {
+                    if (!res.ok) {
+                        throw new Error('HTTP ' + res.status);
+                    }
+                    return res.blob();
+                })
+                .then(function (blob) {
+                    var reader = new FileReader();
+                    reader.onload = function () {
+                        var img = new Image();
+                        img.onload = function () {
+                            if (img.naturalWidth > 0 && img.naturalHeight > 0 && /^data:image\/(jpeg|png)/.test(reader.result)) {
+                                logo = { uri: reader.result, w: img.naturalWidth, h: img.naturalHeight };
+                            }
+                            finish();
+                        };
+                        img.onerror = finish;
+                        img.src = reader.result;
+                    };
+                    reader.onerror = finish;
+                    reader.readAsDataURL(blob);
+                })
+                .catch(function (err) {
+                    if (window.console) {
+                        window.console.warn('Association logo not added to export:', err);
+                    }
+                    finish();
+                });
+        }
+
+        /*
+         * Run a Buttons action once the logo is ready (normally instant - it is preloaded when the table
+         * starts). Print opens a popup, which browsers only allow straight from the click, so it never
+         * waits: in the rare case the logo is still loading it prints without it.
+         */
+        function wrapAction(name) {
+            return function () {
+                var self = this;
+                var args = arguments;
+                var run = function () {
+                    $.fn.dataTable.ext.buttons[name].action.apply(self, args);
+                };
+                if (name === 'print' && state !== 'done') {
+                    load();
+                    run();
+                    return;
+                }
+                load(run);
+            };
+        }
+
+        /* ---------- PDF (pdfmake via DataTables pdfHtml5) ---------- */
+        function pdf(doc, title) {
+            var d = info();
+            if (!d) {
+                return;
+            }
+            var side = 30;
+            var logoW = 50;
+            var generated = stamp();
+            doc.pageMargins = [side, 104, side, 40];
+
+            doc.header = function (currentPage, pageCount, pageSize) {
+                var middle = [{ text: d.name, bold: true, fontSize: 15, color: BRAND, alignment: 'center', characterSpacing: 0.3, noWrap: true }];
+                (d.details || []).forEach(function (line) {
+                    middle.push({ text: line, fontSize: 8.5, color: '#374151', alignment: 'center', lineHeight: 1.15 });
+                });
+                return {
+                    margin: [side, 16, side, 0],
+                    stack: [
+                        {
+                            columns: [
+                                logo ? { image: logo.uri, fit: [logoW, logoW], width: logoW } : { text: '', width: logoW },
+                                { stack: middle, width: '*' },
+                                { text: '', width: logoW }
+                            ],
+                            columnGap: 8
+                        },
+                        { canvas: [{ type: 'line', x1: 0, y1: 0, x2: pageSize.width - side * 2, y2: 0, lineWidth: 1.5, lineColor: BRAND }], margin: [0, 6, 0, 0] }
+                    ]
+                };
+            };
+
+            doc.footer = function (currentPage, pageCount) {
+                return {
+                    margin: [side, 14, side, 0],
+                    columns: [
+                        { text: title + '  |  Generated on ' + generated, fontSize: 7.5, color: '#6b7280' },
+                        { text: 'Page ' + currentPage + ' of ' + pageCount, fontSize: 7.5, color: '#6b7280', alignment: 'right', width: 90 }
+                    ]
+                };
+            };
+
+            if (logo) {
+                doc.background = function (currentPage, pageSize) {
+                    var w = Math.min(240, pageSize.width * 0.35);
+                    var h = w * logo.h / logo.w;
+                    return { image: logo.uri, width: w, height: h, opacity: 0.09, absolutePosition: { x: (pageSize.width - w) / 2, y: (pageSize.height - h) / 2 } };
+                };
+            }
+
+            // Report title (already the first content item) + generation date
+            doc.styles.title = { alignment: 'center', fontSize: 13, bold: true, color: BRAND, margin: [0, 0, 0, 2] };
+            if (!doc.content.length || doc.content[0].style !== 'title') {
+                doc.content.unshift({ text: title, style: 'title' });
+            }
+            doc.content.splice(1, 0, { text: 'Generated on ' + generated, alignment: 'center', fontSize: 8, color: '#4b5563', margin: [0, 0, 0, 8] });
+
+            // Let the watermark show through the zebra rows (same colours, slightly translucent)
+            if (doc.styles.tableBodyOdd) {
+                doc.styles.tableBodyOdd.fillOpacity = 0.6;
+            }
+        }
+
+        /* ---------- Browser print (DataTables print view) ---------- */
+        function letterheadHtml() {
+            var d = info();
+            var esc = App.escape;
+            var lines = (d.details || []).map(function (line) {
+                return '<div class="bh-line">' + esc(line) + '</div>';
+            }).join('');
+            return '<table class="bh-table"><tr>' +
+                '<td class="bh-side">' + (logo ? '<img src="' + logo.uri + '" alt="">' : '') + '</td>' +
+                '<td class="bh-mid"><div class="bh-name">' + esc(d.name) + '</div>' + lines + '</td>' +
+                '<td class="bh-side"></td>' +
+                '</tr></table><div class="bh-rule"></div>';
+        }
+
+        function print(win, title) {
+            var d = info();
+            if (!d) {
+                return;
+            }
+            var doc = win.document;
+            var css =
+                '@page { size: A4; margin: 12mm 10mm 14mm; @bottom-left { content: "Generated on ' + stamp() + '"; font-size: 8pt; color: #6b7280; } @bottom-right { content: "Page " counter(page) " of " counter(pages); font-size: 8pt; color: #6b7280; } }' +
+                'body.dt-print-view { margin: 0; background: transparent; }' +
+                '.bh-frame { width: 100%; border-collapse: collapse; }' +
+                '.bh-frame > thead > tr > td, .bh-frame > tbody > tr > td { padding: 0; border: 0; }' +
+                '.bh-head { padding-bottom: 8px !important; }' +
+                '.bh-table { width: 100%; border-collapse: collapse; }' +
+                '.bh-table td { padding: 0; border: 0; vertical-align: top; }' +
+                '.bh-side { width: 80px; }' +
+                '.bh-side img { width: 74px; height: auto; }' +
+                '.bh-mid { text-align: center; }' +
+                '.bh-name { font-size: 17px; font-weight: bold; color: ' + BRAND + '; letter-spacing: 0.3px; line-height: 1.25; white-space: nowrap; }' +
+                '.bh-line { font-size: 10px; color: #374151; line-height: 1.45; }' +
+                '.bh-rule { border-top: 2px solid ' + BRAND + '; margin-top: 10px; }' +
+                'body.dt-print-view h1 { font-size: 16px; font-weight: bold; text-align: center; color: ' + BRAND + '; margin: 0 0 2px; }' +
+                '.bh-generated { text-align: center; font-size: 10px; color: #4b5563; margin-bottom: 8px; }' +
+                '.bh-watermark { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: -1; pointer-events: none; }' +
+                '.bh-watermark img { width: 260px; height: auto; opacity: 0.09; }' +
+                // Table cells are transparent so the watermark behind them stays visible
+                'body.dt-print-view table.dataTable { --bs-table-bg: transparent; background: transparent; }' +
+                'body.dt-print-view table.dataTable > :not(caption) > * > * { background-color: transparent !important; }' +
+                'body.dt-print-view table.dataTable thead { display: table-header-group; }' +
+                'body.dt-print-view table.dataTable tr { page-break-inside: avoid; break-inside: avoid; }' +
+                '@media screen { body.dt-print-view { padding: 16px; } }';
+            $(doc.head).append('<style>' + css + '</style>');
+
+            var $body = $(doc.body);
+            var $content = $body.children().detach();
+            var $frame = $('<table class="bh-frame"><thead><tr><td class="bh-head"></td></tr></thead><tbody><tr><td class="bh-body"></td></tr></tbody></table>');
+            // A table header repeats on every printed page, so the letterhead does too
+            $frame.find('.bh-head').html(letterheadHtml());
+            $frame.find('.bh-body').append($content);
+            var $title = $content.filter('h1').first();
+            var $generated = $('<div class="bh-generated"></div>').text('Generated on ' + stamp());
+            if ($title.length) {
+                $title.after($generated);
+            } else {
+                $frame.find('.bh-body').prepend($generated).prepend($('<h1></h1>').text(title));
+            }
+            if (logo) {
+                $body.append('<div class="bh-watermark"><img src="' + logo.uri + '" alt=""></div>');
+            }
+            $body.append($frame);
+        }
+
+        /* ---------- Excel (xlsx via DataTables excelHtml5) ---------- */
+        function excel(xlsx, title) {
+            var d = info();
+            var sheet = xlsx.xl.worksheets['sheet1.xml'];
+            var styles = xlsx.xl['styles.xml'];
+            if (!d || !sheet || !styles) {
+                return;
+            }
+            var ns = sheet.documentElement.namespaceURI;
+            var sns = styles.documentElement.namespaceURI;
+
+            // Styles: centred association name (bold, brand colour), centred report title, centred details
+            function el(xml, nsUri, name, attrs) {
+                var node = xml.createElementNS(nsUri, name);
+                $.each(attrs || {}, function (k, v) { node.setAttribute(k, v); });
+                return node;
+            }
+            function addFont(size, bold, rgb) {
+                var fonts = styles.getElementsByTagName('fonts')[0];
+                var font = el(styles, sns, 'font');
+                if (bold) {
+                    font.appendChild(el(styles, sns, 'b'));
+                }
+                font.appendChild(el(styles, sns, 'sz', { val: String(size) }));
+                font.appendChild(el(styles, sns, 'color', { rgb: rgb }));
+                font.appendChild(el(styles, sns, 'name', { val: 'Calibri' }));
+                font.appendChild(el(styles, sns, 'family', { val: '2' }));
+                fonts.appendChild(font);
+                var count = fonts.getElementsByTagName('font').length;
+                fonts.setAttribute('count', String(count));
+                return count - 1;
+            }
+            function addXf(fontId) {
+                var xfs = styles.getElementsByTagName('cellXfs')[0];
+                var xf = el(styles, sns, 'xf', { numFmtId: '0', fontId: String(fontId), fillId: '0', borderId: '0', applyFont: '1', applyAlignment: '1' });
+                xf.appendChild(el(styles, sns, 'alignment', { horizontal: 'center', vertical: 'center' }));
+                xfs.appendChild(xf);
+                var count = xfs.getElementsByTagName('xf').length;
+                xfs.setAttribute('count', String(count));
+                return count - 1;
+            }
+            var sName = addXf(addFont(14, true, 'FF163D70'));
+            var sTitle = addXf(addFont(12, true, 'FF163D70'));
+            var sDetail = addXf(addFont(9, false, 'FF374151'));
+
+            var lines = [{ text: d.name, s: sName, ht: 22 }];
+            (d.details || []).forEach(function (line) {
+                lines.push({ text: line, s: sDetail });
+            });
+            lines.push({ text: '', s: sDetail });
+            lines.push({ text: title, s: sTitle, ht: 18 });
+            lines.push({ text: 'Generated on ' + stamp(), s: sDetail });
+            lines.push({ text: '', s: sDetail });
+            var n = lines.length;
+
+            function colToNum(col) {
+                var num = 0;
+                for (var i = 0; i < col.length; i++) {
+                    num = num * 26 + (col.charCodeAt(i) - 64);
+                }
+                return num;
+            }
+            function numToCol(num) {
+                var col = '';
+                while (num > 0) {
+                    var m = (num - 1) % 26;
+                    col = String.fromCharCode(65 + m) + col;
+                    num = Math.floor((num - 1) / 26);
+                }
+                return col;
+            }
+            function shiftRef(ref) {
+                return ref.replace(/([A-Z]+)(\d+)/g, function (all, col, row) {
+                    return col + (parseInt(row, 10) + n);
+                });
+            }
+
+            // Move the existing rows down (values, styles and number formats are kept as they are)
+            var lastCol = 1;
+            $('sheetData row', sheet).each(function () {
+                this.setAttribute('r', String(parseInt(this.getAttribute('r'), 10) + n));
+                $(this).children('c').each(function () {
+                    var ref = this.getAttribute('r');
+                    var m = /^([A-Z]+)\d+$/.exec(ref || '');
+                    if (m) {
+                        lastCol = Math.max(lastCol, colToNum(m[1]));
+                    }
+                    this.setAttribute('r', shiftRef(ref));
+                });
+            });
+            $('mergeCells mergeCell', sheet).each(function () {
+                this.setAttribute('ref', shiftRef(this.getAttribute('ref')));
+            });
+            $('autoFilter', sheet).each(function () {
+                this.setAttribute('ref', shiftRef(this.getAttribute('ref')));
+            });
+
+            // Insert the letterhead rows, each merged across the report's columns
+            var sheetData = sheet.getElementsByTagName('sheetData')[0];
+            var first = sheetData.firstChild;
+            var mergeCells = sheet.getElementsByTagName('mergeCells')[0];
+            if (!mergeCells) {
+                mergeCells = el(sheet, ns, 'mergeCells', { count: '0' });
+                sheetData.parentNode.insertBefore(mergeCells, sheetData.nextSibling);
+            }
+            var last = numToCol(lastCol);
+            lines.forEach(function (line, i) {
+                var r = i + 1;
+                var row = el(sheet, ns, 'row', { r: String(r) });
+                if (line.ht) {
+                    row.setAttribute('ht', String(line.ht));
+                    row.setAttribute('customHeight', '1');
+                }
+                var c = el(sheet, ns, 'c', { t: 'inlineStr', r: 'A' + r, s: String(line.s) });
+                var is = el(sheet, ns, 'is');
+                var t = el(sheet, ns, 't');
+                t.textContent = line.text;
+                is.appendChild(t);
+                c.appendChild(is);
+                row.appendChild(c);
+                sheetData.insertBefore(row, first);
+                if (lastCol > 1) {
+                    mergeCells.appendChild(el(sheet, ns, 'mergeCell', { ref: 'A' + r + ':' + last + r }));
+                }
+            });
+            mergeCells.setAttribute('count', String(mergeCells.getElementsByTagName('mergeCell').length));
+        }
+
+        return {
+            load: load,
+            wrapAction: wrapAction,
+            pdf: pdf,
+            print: print,
+            excel: excel
+        };
+    })();
+
     App.exportButtons = function (title, columns) {
         var exportOptions = { columns: columns || ':visible:not(.no-export)' };
+        App.branding.load();
         return [
-            { extend: 'excelHtml5', text: '<i class="fa-solid fa-file-excel me-1"></i>Excel', className: 'btn btn-sm btn-outline-success', title: title, exportOptions: exportOptions },
+            // title: null - the report title goes into the branded rows; filename stays the report title as before
+            { extend: 'excelHtml5', text: '<i class="fa-solid fa-file-excel me-1"></i>Excel', className: 'btn btn-sm btn-outline-success', title: null, filename: title, exportOptions: exportOptions,
+                customize: function (xlsx) { App.branding.excel(xlsx, title); } },
             { extend: 'csvHtml5', text: '<i class="fa-solid fa-file-csv me-1"></i>CSV', className: 'btn btn-sm btn-outline-secondary', title: title, exportOptions: exportOptions },
-            { extend: 'pdfHtml5', text: '<i class="fa-solid fa-file-pdf me-1"></i>PDF', className: 'btn btn-sm btn-outline-danger', title: title, orientation: 'landscape', pageSize: 'A4', exportOptions: exportOptions },
-            { extend: 'print', text: '<i class="fa-solid fa-print me-1"></i>Print', className: 'btn btn-sm btn-outline-primary', title: title, exportOptions: exportOptions }
+            { extend: 'pdfHtml5', text: '<i class="fa-solid fa-file-pdf me-1"></i>PDF', className: 'btn btn-sm btn-outline-danger', title: title, orientation: 'landscape', pageSize: 'A4', exportOptions: exportOptions,
+                action: App.branding.wrapAction('pdfHtml5'), customize: function (doc) { App.branding.pdf(doc, title); } },
+            { extend: 'print', text: '<i class="fa-solid fa-print me-1"></i>Print', className: 'btn btn-sm btn-outline-primary', title: title, exportOptions: exportOptions,
+                action: App.branding.wrapAction('print'), customize: function (win) { App.branding.print(win, title); } }
         ];
     };
 

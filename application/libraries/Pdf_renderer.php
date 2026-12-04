@@ -8,9 +8,10 @@ defined('BASEPATH') OR exit('No direct script access allowed');
 class Pdf_renderer
 {
     /**
-     * @param string $paper A4 | A5 | ...
+     * @param string $paper        A4 | A5 | ...
+     * @param bool   $page_numbers add "Page X of Y" at the bottom right of every page (reports; receipts leave it off)
      */
-    public function render(string $html, string $paper = 'A4', string $orientation = 'portrait', string $title = ''): string
+    public function render(string $html, string $paper = 'A4', string $orientation = 'portrait', string $title = '', bool $page_numbers = FALSE): string
     {
         require_once APPPATH.'third_party/dompdf/autoload.inc.php';
 
@@ -38,6 +39,13 @@ class Pdf_renderer
         }
         $dompdf->addInfo('Author', association('association_name'));
         $dompdf->render();
+        if ($page_numbers)
+        {
+            // Drawn after layout so the total page count is known; sits in the bottom page margin
+            $canvas = $dompdf->getCanvas();
+            $font = $dompdf->getFontMetrics()->getFont('DejaVu Sans');
+            $canvas->page_text($canvas->get_width() - 34 - 56, $canvas->get_height() - 26, 'Page {PAGE_NUM} of {PAGE_COUNT}', $font, 7.5, array(0.42, 0.45, 0.50));
+        }
         return (string) $dompdf->output();
     }
 

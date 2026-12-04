@@ -199,3 +199,66 @@ if ( ! function_exists('pdf_text_units'))
         return $units;
     }
 }
+
+if ( ! function_exists('report_branding'))
+{
+    /**
+     * Association branding for exported reports (DataTables Excel / PDF / Print, printable report pages).
+     * Same fields, labels and order as the receipt letterhead (documents/_letterhead.php), read from
+     * Settings -> Association, so a change there reaches every report. Presentation only.
+     *
+     * @return array{name: string, details: string[], logo: string} logo = public URL of the logo or ''
+     */
+    function report_branding(): array
+    {
+        $details = array();
+        if (association('registration_no') !== '')
+        {
+            $details[] = sys_setting('registration_label', 'Reg. No').': '.association('registration_no');
+        }
+        if (trim(association('address')) !== '')
+        {
+            $details[] = trim(association('address'));
+        }
+        $city_line = trim(association('city').(association('pincode') !== '' ? ' - '.association('pincode') : '').(association('state') !== '' ? ', '.association('state') : ''), ' ,-');
+        if ($city_line !== '')
+        {
+            $details[] = $city_line;
+        }
+        $contact = array();
+        if (association('mobile') !== '') { $contact[] = 'Mobile: '.association('mobile'); }
+        if (association('email') !== '') { $contact[] = 'Email: '.association('email'); }
+        if ( ! empty($contact))
+        {
+            $details[] = implode('  |  ', $contact);
+        }
+        return array(
+            'name'    => mb_strtoupper(association('association_name')),
+            'details' => $details,
+            'logo'    => logo_url(),
+        );
+    }
+}
+
+if ( ! function_exists('logo_watermark_size'))
+{
+    /**
+     * Width/height (px) for a centred logo watermark of the given width, keeping the logo's own
+     * proportions (never stretched). NULL when the data URI is empty or not a readable image.
+     *
+     * @return array{w: int, h: int}|null
+     */
+    function logo_watermark_size(string $logo_data_uri, int $width): ?array
+    {
+        if ($logo_data_uri === '' || ! preg_match('#^data:image/[a-z]+;base64,(.+)$#', $logo_data_uri, $m))
+        {
+            return NULL;
+        }
+        $size = @getimagesizefromstring((string) base64_decode($m[1]));
+        if ($size === FALSE || $size[0] <= 0 || $size[1] <= 0)
+        {
+            return NULL;
+        }
+        return array('w' => $width, 'h' => (int) round($width * $size[1] / $size[0]));
+    }
+}

@@ -42,9 +42,11 @@
             }
             var $copy = $ledger.clone().attr('id', 'ledgerExport').addClass('d-none');
             $('body').append($copy);
+            var title = document.title + ' - ' + $('#owner_id option:selected').text();
             var dt = $copy.DataTable({
                 paging: false, ordering: false, searching: false, info: false,
-                buttons: [{ extend: 'excelHtml5', title: document.title + ' - ' + $('#owner_id option:selected').text() }],
+                // Association letterhead rows on top; the filename stays the statement title as before
+                buttons: [{ extend: 'excelHtml5', title: null, filename: title, customize: function (xlsx) { App.branding.excel(xlsx, title); } }],
                 dom: 'B'
             });
             dt.button(0).trigger();

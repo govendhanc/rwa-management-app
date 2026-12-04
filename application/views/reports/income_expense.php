@@ -16,6 +16,8 @@ $net = to_paise_signed($r['net']);
     </div>
 </form>
 
+<?php $this->load->view('documents/_print_branding', array('report_title' => 'INCOME & EXPENSE STATEMENT')); ?>
+
 <div class="card" style="max-width: 900px;">
     <div class="card-header d-flex justify-content-between"><span>Income &amp; Expense Statement &middot; <?= e($label) ?></span><span class="small text-muted"><?= e(fmt_date($from)) ?> to <?= e(fmt_date($to)) ?></span></div>
     <div class="table-responsive">

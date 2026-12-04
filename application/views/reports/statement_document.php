@@ -11,6 +11,13 @@ $opening = to_paise_signed($s['opening']);
 $signed = function (int $paise): string {
     return $paise < 0 ? money(from_paise(-$paise)).' Cr' : money(from_paise($paise));
 };
+
+// PDF branding: the letterhead repeats on every page (fixed header in the top page margin) and the
+// association logo sits as a light watermark in the middle of every page. Dompdf works at 96 px/in:
+// A4 = 1122.5 x 793.7 px. Fixed elements are positioned from the content box (inside the margins).
+$pdf_top = 155;     // top page margin: 45 px (1.2 cm) + room for the letterhead
+$pdf_bottom = 50;   // bottom page margin: room for "Page X of Y"
+$mark = $for_pdf ? logo_watermark_size($logo, 260) : NULL;
 ?>
 <?php if ($for_pdf): ?><!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Statement <?= e($owner['owner_code']) ?></title></head><body><?php endif; ?>
 <style>
@@ -30,9 +37,23 @@ $signed = function (int $paise): string {
     .stmt .num { text-align: right; white-space: nowrap; }
     .stmt .open td, .stmt .close td { background: #f8fafc; font-weight: bold; }
     .stmt .note { margin-top: 10px; font-size: <?= $for_pdf ? 8 : 11 ?>px; color: #6b7280; }
+<?php if ($for_pdf): ?>
+    @page { margin: <?= $pdf_top ?>px 45px <?= $pdf_bottom ?>px 45px; }
+    .stmt-head { position: fixed; top: -<?= $pdf_top - 45 ?>px; left: 0; right: 0; }
+    .stmt .ledger thead { display: table-header-group; }
+    .stmt .ledger tr { page-break-inside: avoid; }
+<?php if ($mark !== NULL): ?>
+    .stmt-mark { position: fixed; left: 0; right: 0; top: <?= (int) round(1122.5 / 2 - $pdf_top - $mark['h'] / 2) ?>px; text-align: center; z-index: -1; }
+    .stmt-mark img { width: <?= (int) $mark['w'] ?>px; height: <?= (int) $mark['h'] ?>px; opacity: 0.09; }
+<?php endif; ?>
+<?php endif; ?>
 </style>
+<?php if ($for_pdf): ?>
+<?php if ($mark !== NULL): ?><div class="stmt-mark"><img src="<?= $logo ?>" alt=""></div><?php endif; ?>
+<div class="stmt-head"><?php $this->load->view('documents/_letterhead', array('logo' => $logo, 'small' => FALSE, 'for_pdf' => TRUE)); ?></div>
+<?php endif; ?>
 <div class="stmt" id="statementDocument" data-opening="<?= e($s['opening']) ?>" data-closing="<?= e($s['closing']) ?>">
-    <?php $this->load->view('documents/_letterhead', array('logo' => $logo, 'small' => FALSE, 'for_pdf' => $for_pdf)); ?>
+    <?php if ( ! $for_pdf): ?><?php $this->load->view('documents/_letterhead', array('logo' => $logo, 'small' => FALSE, 'for_pdf' => FALSE)); ?><?php endif; ?>
     <div class="title">OWNER STATEMENT OF ACCOUNT</div>
     <table class="info">
         <tr><td class="k">Owner</td><td class="v"><?= e($owner['owner_name']) ?></td><td class="k">Owner ID</td><td class="v"><?= e($owner['owner_code']) ?></td></tr>
