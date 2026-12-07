@@ -38,18 +38,24 @@
             return '<span class="badge rounded-pill text-bg-warning">Skip: ' + App.escape(row.reason) + '</span>';
         };
 
-        var render = function (d) {
+        var render = function (d, period) {
             lastPreview = d;
             var alerts = '';
+            // Viewing / exporting a billed month's report is read-only and can be repeated any number of times.
+            // (Generating bills stays one-time per plot and month - that protection is unchanged.)
+            var reportLink = /^\d{4}-\d{2}$/.test(period || '') && (d.already_generated || d.batch_exists)
+                ? ' <a class="alert-link ms-1 text-nowrap" href="' + App.escape(App.url('maintenance?period=' + period)) + '">' +
+                    '<i class="fa-solid fa-file-lines me-1"></i>View / export ' + App.escape(d.period_label) + ' report</a>'
+                : '';
             d.errors.forEach(function (msg) {
                 alerts += '<div class="alert alert-danger py-2"><i class="fa-solid fa-circle-exclamation me-2"></i>' + App.escape(msg) + '</div>';
             });
             if (d.already_generated) {
                 alerts += '<div class="alert alert-warning py-2"><i class="fa-solid fa-triangle-exclamation me-2"></i>Maintenance for ' +
-                    App.escape(d.period_label) + ' has already been generated.</div>';
+                    App.escape(d.period_label) + ' has already been generated.' + reportLink + '</div>';
             } else if (d.batch_exists && d.plots > 0) {
                 alerts += '<div class="alert alert-info py-2"><i class="fa-solid fa-circle-info me-2"></i>' + App.escape(d.period_label) +
-                    ' was generated earlier. ' + d.plots + ' plot(s) added since then can be billed now; existing bills are not touched.</div>';
+                    ' was generated earlier. ' + d.plots + ' plot(s) added since then can be billed now; existing bills are not touched.' + reportLink + '</div>';
             }
             $('#previewAlerts').html(alerts);
             $('#pvPlots').text(d.plots);
@@ -84,9 +90,10 @@
 
         $('#previewBtn').on('click', function () {
             var $btn = $(this);
+            var period = $period.val();
             App.loading($btn, true, 'Loading preview...');
-            $.post(App.url('maintenance/preview'), { period: $period.val() }).done(function (res) {
-                render(res.data);
+            $.post(App.url('maintenance/preview'), { period: period }).done(function (res) {
+                render(res.data, period);
             }).always(function () {
                 App.loading($btn, false);
             });
