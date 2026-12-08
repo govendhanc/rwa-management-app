@@ -48,6 +48,7 @@ $config['sidebar_menu'] = array(
     array('label' => 'Reports', 'icon' => 'fa-solid fa-chart-column', 'children' => array(
         array('label' => 'Outstanding',        'url' => 'reports/outstanding',    'perm' => 'reports.view'),
         array('label' => 'Monthly Collection', 'url' => 'reports/collection',     'perm' => 'reports.view'),
+        array('label' => 'Month-wise Paid / Unpaid', 'url' => 'reports/monthwise', 'perm' => 'reports.view'),
         array('label' => 'Owner Statement',    'url' => 'reports/statement',      'perm' => 'reports.view'),
         array('label' => 'Income & Expense',   'url' => 'reports/income-expense', 'perm' => 'reports.financial'),
     )),

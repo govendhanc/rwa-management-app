@@ -156,11 +156,10 @@ if ( ! $cancelled)
     </table>
 
     <table class="sum">
+        <?php // Balance figures (previous outstanding / balance after payment) are intentionally not printed on the receipt ?>
         <tr><td class="k">Maintenance Amount (months above)</td><td class="v"><?= e(money($r['maintenance_amount'])) ?></td></tr>
-        <tr><td class="k">Previous Outstanding</td><td class="v"><?= e(money($r['previous_outstanding'])) ?></td></tr>
         <tr class="total"><td class="k"><strong>Payment Received</strong></td><td class="v"><?= e(money($r['amount_received'])) ?></td></tr>
         <?php if ($advance): ?><tr><td class="k">of which Advance (credit)</td><td class="v"><?= e(money($r['advance_amount'])) ?></td></tr><?php endif; ?>
-        <tr><td class="k">Balance Outstanding</td><td class="v"><?= e(money($r['balance_after'])) ?></td></tr>
     </table>
 
     <div class="words"><strong>Amount received in words:</strong> <?= e(amount_in_words($r['amount_received'])) ?></div>

@@ -229,4 +229,160 @@ class Report_model extends CI_Model
             'closing'        => from_paise($closing),
         );
     }
+
+    /**
+     * Month-wise paid / unpaid report: one row per monthly maintenance bill (plot) between two months,
+     * grouped by month with a summary per month. Read-only.
+     *
+     * Figures come from the bills themselves, exactly like the Monthly Collection report
+     * (v_monthly_collection): expected = amount, collected = paid_amount, waived = waived_amount,
+     * outstanding = balance_amount, status = payment_status. Payment dates and receipt numbers come from
+     * the ACTIVE allocations of ACTIVE payments to each bill, so a payment is shown against the month(s) it
+     * was allocated to and is never counted twice; an advance used later appears once, under the month it
+     * paid, marked "advance". Bills of inactive or removed owners are kept (historical records).
+     *
+     * @param string $from first month, YYYY-MM-01
+     * @param string $to   last month, YYYY-MM-01
+     * @return array{months: array<int, array<string, mixed>>, totals: array<string, mixed>, unallocated_bills: int}
+     */
+    public function monthwise(string $from, string $to): array
+    {
+        $bills = $this->db->query(
+            "SELECT m.id, m.billing_year, m.billing_month, m.plot_category, m.amount, m.paid_amount, m.waived_amount,
+                    m.balance_amount, m.payment_status,
+                    h.plot_no, h.block, h.house_no,
+                    o.id AS owner_id, o.owner_code, o.owner_name, o.status AS owner_status, o.is_deleted AS owner_deleted,
+                    a.allocated, a.payment_dates, a.receipt_nos, a.from_advance
+             FROM maintenance m
+             JOIN houses h ON h.id = m.house_id
+             JOIN owners o ON o.id = m.owner_id
+             LEFT JOIN (
+                 SELECT pa.maintenance_id,
+                        SUM(pa.amount) AS allocated,
+                        GROUP_CONCAT(DISTINCT p.payment_date ORDER BY p.payment_date SEPARATOR ',') AS payment_dates,
+                        GROUP_CONCAT(DISTINCT r.receipt_no ORDER BY r.receipt_no SEPARATOR ', ') AS receipt_nos,
+                        MAX(pa.allocation_source = 'Advance Adjustment') AS from_advance
+                 FROM payment_allocations pa
+                 JOIN maintenance mm ON mm.id = pa.maintenance_id AND mm.period_start BETWEEN ? AND ?
+                 JOIN payments p ON p.id = pa.payment_id AND p.status = 'Active'
+                 LEFT JOIN receipts r ON r.payment_id = p.id AND r.status = 'Active'
+                 WHERE pa.status = 'Active'
+                 GROUP BY pa.maintenance_id
+             ) a ON a.maintenance_id = m.id
+             WHERE m.record_status = 'Active' AND m.charge_type = 'Monthly' AND m.period_start BETWEEN ? AND ?
+             ORDER BY m.billing_year, m.billing_month, CAST(h.plot_no AS UNSIGNED), h.plot_no",
+            array($from, $to, $from, $to)
+        )->result_array();
+
+        $status_label = array('Paid' => 'Paid', 'Partially Paid' => 'Partially Paid', 'Pending' => 'Unpaid', 'Waived' => 'Waived');
+        $keys = array('expected', 'waived', 'collected', 'outstanding');
+        $months = array();
+        $grand = array_fill_keys($keys, 0) + array('plots' => 0);
+        $unallocated = 0;
+
+        foreach ($bills as $b)
+        {
+            $ym = sprintf('%04d-%02d', $b['billing_year'], $b['billing_month']);
+            if ( ! isset($months[$ym]))
+            {
+                $months[$ym] = array('period' => $ym, 'label' => period_label((int) $b['billing_year'], (int) $b['billing_month']),
+                    'rows' => array(), 'sum' => array_fill_keys($keys, 0), 'owners' => array());
+            }
+            $amount = to_paise_signed($b['amount']);
+            $paid = to_paise_signed($b['paid_amount']);
+            $waived = to_paise_signed($b['waived_amount']);
+            $balance = to_paise_signed($b['balance_amount']);
+            if (to_paise_signed($b['allocated'] ?? '0') !== $paid)
+            {
+                $unallocated++;   // paid amount recorded on the bill without matching payment allocations (e.g. imported data)
+            }
+
+            $dates = array();
+            foreach (array_filter(explode(',', (string) $b['payment_dates'])) as $d)
+            {
+                $dates[] = fmt_date($d);
+            }
+            $owner_note = (int) $b['owner_deleted'] === 1 ? ' (removed)' : ($b['owner_status'] === 'Inactive' ? ' (inactive)' : '');
+            $months[$ym]['rows'][] = array(
+                'plot'         => $b['plot_no'],
+                'block'        => (string) $b['block'],
+                'house_no'     => (string) $b['house_no'],
+                'owner_code'   => $b['owner_code'],
+                'owner_name'   => $b['owner_name'].$owner_note,
+                'category'     => (string) $b['plot_category'],
+                'amount'       => from_paise($amount),
+                'waived'       => from_paise($waived),
+                'paid'         => from_paise($paid),
+                'payment_date' => implode(', ', $dates),
+                'receipt_no'   => (string) $b['receipt_nos'],
+                'from_advance' => (int) $b['from_advance'] === 1,
+                'status'       => $status_label[$b['payment_status']] ?? $b['payment_status'],
+                'outstanding'  => from_paise($balance),
+            );
+
+            $sum =& $months[$ym]['sum'];
+            $sum['expected'] += $amount;
+            $sum['waived'] += $waived;
+            $sum['collected'] += $paid;
+            $sum['outstanding'] += $balance;
+            unset($sum);
+
+            // Owner position for the month (an owner with several plots is counted once)
+            $o =& $months[$ym]['owners'][(int) $b['owner_id']];
+            $o = array('paid' => ($o['paid'] ?? 0) + $paid, 'balance' => ($o['balance'] ?? 0) + $balance);
+            unset($o);
+        }
+
+        foreach ($months as &$m)
+        {
+            $paid_owners = $partial_owners = $unpaid_owners = 0;
+            foreach ($m['owners'] as $o)
+            {
+                if ($o['balance'] <= 0)
+                {
+                    $paid_owners++;          // nothing left to pay (paid in full, or settled by waiver)
+                }
+                elseif ($o['paid'] > 0)
+                {
+                    $partial_owners++;
+                }
+                else
+                {
+                    $unpaid_owners++;
+                }
+            }
+            foreach ($keys as $k)
+            {
+                $grand[$k] += $m['sum'][$k];
+            }
+            $grand['plots'] += count($m['rows']);
+            $due = $m['sum']['expected'] - $m['sum']['waived'];
+            $m['summary'] = array(
+                'plots'          => count($m['rows']),
+                'owners'         => count($m['owners']),
+                'paid_owners'    => $paid_owners,
+                'partial_owners' => $partial_owners,
+                'unpaid_owners'  => $unpaid_owners,
+                'expected'       => from_paise($m['sum']['expected']),
+                'waived'         => from_paise($m['sum']['waived']),
+                'collected'      => from_paise($m['sum']['collected']),
+                'outstanding'    => from_paise($m['sum']['outstanding']),
+                'collection_pct' => $due > 0 ? round($m['sum']['collected'] * 100 / $due, 2) : 0,
+            );
+            unset($m['sum'], $m['owners']);
+        }
+        unset($m);
+
+        return array(
+            'months'            => array_values($months),
+            'totals'            => array(
+                'plots'       => $grand['plots'],
+                'expected'    => from_paise($grand['expected']),
+                'waived'      => from_paise($grand['waived']),
+                'collected'   => from_paise($grand['collected']),
+                'outstanding' => from_paise($grand['outstanding']),
+            ),
+            'unallocated_bills' => $unallocated,
+        );
+    }
 }

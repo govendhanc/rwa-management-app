@@ -14,6 +14,8 @@ class Reports extends Auth_Controller
         'statement'      => 'reports.view',
         'statement_pdf'  => 'reports.view',
         'income_expense' => 'reports.financial',
+        'monthwise'      => 'reports.view',
+        'monthwise_pdf'  => 'reports.view',
     );
 
     public function __construct()
@@ -200,6 +202,43 @@ class Reports extends Auth_Controller
         ));
     }
 
+    /**
+     * Month-wise paid / unpaid report (screen with Excel / CSV / PDF / Print exports).
+     * ?from=YYYY-MM&to=YYYY-MM&status=Paid|Partially Paid|Unpaid|Waived (status narrows the owner rows only)
+     */
+    public function monthwise(): void
+    {
+        list($from, $to, $status) = $this->monthwise_params();
+        $report = $this->report_model->monthwise($from.'-01', $to.'-01');
+        $this->render('reports/monthwise', array(
+            'page_title'  => 'Month-wise Paid / Unpaid',
+            'breadcrumbs' => array(array('label' => 'Reports'), array('label' => 'Month-wise Paid / Unpaid')),
+            'from'        => $from,
+            'to'          => $to,
+            'status'      => $status,
+            'report'      => $report,
+            'scripts'     => array('js/modules/reports.js'),
+        ));
+    }
+
+    /**
+     * The same report as a PDF: month summaries followed by the owner rows of each month.
+     */
+    public function monthwise_pdf(): void
+    {
+        list($from, $to, $status) = $this->monthwise_params();
+        $this->load->library('pdf_renderer');
+        $html = $this->load->view('reports/monthwise_document', array(
+            'from'   => $from,
+            'to'     => $to,
+            'status' => $status,
+            'report' => $this->report_model->monthwise($from.'-01', $to.'-01'),
+            'logo'   => $this->pdf_renderer->logo_data_uri(),
+        ), TRUE);
+        $bytes = $this->pdf_renderer->render($html, 'A4', 'portrait', 'Month-wise Paid-Unpaid '.$from.' to '.$to, TRUE);
+        $this->pdf_renderer->send($bytes, 'Monthwise-Paid-Unpaid-'.$from.'-to-'.$to.'.pdf', $this->input->get('inline') === '1');
+    }
+
     /* ------------------------------------------------------------------ */
 
     /**
@@ -235,6 +274,31 @@ class Reports extends Auth_Controller
             list($from, $to) = array($to, $from);
         }
         return array($owner, $from, $to);
+    }
+
+    /**
+     * From / to month (YYYY-MM, at most 24 months, default: the latest generated month) and row status filter.
+     *
+     * @return array{0: string, 1: string, 2: string}
+     */
+    private function monthwise_params(): array
+    {
+        $re = '/^20\d{2}-(0[1-9]|1[0-2])$/';
+        $latest = $this->db->query('SELECT MAX(billing_year * 100 + billing_month) AS ym FROM maintenance_batches')->row()->ym;
+        $default = $latest ? sprintf('%04d-%02d', intdiv((int) $latest, 100), (int) $latest % 100) : date('Y-m');
+        $from = preg_match($re, (string) $this->input->get('from')) ? (string) $this->input->get('from') : $default;
+        $to = preg_match($re, (string) $this->input->get('to')) ? (string) $this->input->get('to') : $from;
+        if ($from > $to)
+        {
+            list($from, $to) = array($to, $from);
+        }
+        $limit = date('Y-m', strtotime($from.'-01 +23 months'));
+        if ($to > $limit)
+        {
+            $to = $limit;
+        }
+        $status = in_array($this->input->get('status'), array('Paid', 'Partially Paid', 'Unpaid', 'Waived'), TRUE) ? (string) $this->input->get('status') : '';
+        return array($from, $to, $status);
     }
 
     /**

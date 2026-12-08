@@ -193,7 +193,6 @@ Payment Date: {PAYMENT_DATE}
 Maintenance: {MONTH}
 Amount Paid: ₹{AMOUNT}
 Payment Mode: {PAYMENT_MODE}
-Balance: ₹{BALANCE}
 
 Please find your payment receipt attached.
 

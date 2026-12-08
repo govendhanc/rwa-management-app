@@ -495,9 +495,9 @@
         }
 
         /* ---------- Excel (xlsx via DataTables excelHtml5) ---------- */
-        function excel(xlsx, title) {
+        function excel(xlsx, title, sheetFile) {
             var d = info();
-            var sheet = xlsx.xl.worksheets['sheet1.xml'];
+            var sheet = xlsx.xl.worksheets[sheetFile || 'sheet1.xml'];
             var styles = xlsx.xl['styles.xml'];
             if (!d || !sheet || !styles) {
                 return;

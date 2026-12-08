@@ -8,7 +8,7 @@ $val = function (string $k) use ($template) { return set_value($k, (string) $tem
 $descriptions = array(
     'OWNER_NAME' => 'Owner name', 'PLOT_NO' => 'Plot number(s)', 'HOUSE_NO' => 'House number(s)', 'MONTH' => 'Receipt: months paid with year; reminder: month name',
     'YEAR' => 'Year', 'AMOUNT' => 'Amount (paid / due this month)', 'PAYMENT_MODE' => 'Payment mode', 'RECEIPT_NO' => 'Receipt number',
-    'BALANCE' => 'Receipt: balance after payment; reminder: total outstanding', 'ASSOCIATION_NAME' => 'Association name', 'PAYMENT_DATE' => 'Payment date', 'DUE_DATE' => 'Due date',
+    'BALANCE' => 'Reminder: total outstanding (not used in the payment receipt message - receipts do not show a balance)', 'ASSOCIATION_NAME' => 'Association name', 'PAYMENT_DATE' => 'Payment date', 'DUE_DATE' => 'Due date',
 );
 ?>
 <?php if ( ! empty($form_error)): ?>

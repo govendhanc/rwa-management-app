@@ -46,6 +46,8 @@ mysql -u root -p -t rowa_portal < database/04_verify.sql
 **Upgrading a database installed before the owner deactivate/reactivate change:** take a backup, then run `database/05_owner_lifecycle.sql` once. It only adds columns and a permission; no data is changed. New installations don't need it.
 **Upgrading a database installed before the opening-balance change:** take a backup, then run `database/06_opening_balance.sql`. It only creates the `fund_opening_balances` table and the `finance.opening_balance` permission, and is safe to run again. New installations don't need it.
 **Upgrading a database installed before the bank/cash transfer change:** after `06`, run `database/07_fund_transfers.sql`. It only creates the `fund_transfers` table and the `transfers.view` / `transfers.manage` permissions, and is safe to run again.
+
+**Upgrading a database installed before the receipt change:** run `database/08_receipt_message_without_balance.sql`. It only removes the line `Balance: ₹{BALANCE}` from the WhatsApp *payment_receipt* template (skipped when the template is linked to a Meta-approved Cloud API template or its wording was changed - edit it in WhatsApp > Templates then), and is safe to run again.
 On a live server, create a dedicated MySQL user with privileges on `rowa_portal` only. Don't use `root`.
 
 ### 3.2 Environment file
